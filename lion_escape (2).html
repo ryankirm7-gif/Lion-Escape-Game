@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lion Escape - Zoo Runner</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial Black', Arial, sans-serif;
+            background: linear-gradient(180deg, #87CEEB 0%, #4A90A4 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 500px;
+            background: linear-gradient(180deg, #87CEEB 0%, #98D8C8 70%, #9FD356 100%);
+            border: 4px solid #2E4053;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            font-size: 24px;
+            z-index: 10;
+            font-weight: bold;
+        }
+
+        #score, #coins {
+            margin-bottom: 10px;
+            background: rgba(0,0,0,0.5);
+            padding: 5px 15px;
+            border-radius: 5px;
+            display: inline-block;
+        }
+
+        #gameOver, #startScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            color: white;
+        }
+
+        #gameOver h1, #startScreen h1 {
+            font-size: 56px;
+            color: #F7DC6F;
+            margin-bottom: 20px;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.8);
+        }
+
+        #gameOver p, #startScreen p {
+            font-size: 28px;
+            margin: 10px 0;
+        }
+
+        button {
+            margin-top: 20px;
+            padding: 20px 50px;
+            font-size: 28px;
+            font-weight: bold;
+            background: linear-gradient(180deg, #F7DC6F 0%, #F4D03F 100%);
+            border: 4px solid #2E4053;
+            border-radius: 15px;
+            cursor: pointer;
+            transition: transform 0.2s;
+            color: #2E4053;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            background: linear-gradient(180deg, #F4D03F 0%, #F7DC6F 100%);
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        #instructions {
+            margin-top: 20px;
+            font-size: 20px;
+            text-align: center;
+            max-width: 600px;
+            line-height: 1.6;
+        }
+
+        #powerupStatus {
+            position: absolute;
+            top: 80px;
+            left: 20px;
+            font-size: 28px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="ui">
+            <div id="score">Distance: 0m</div>
+            <div id="coins">🪙 0</div>
+        </div>
+        <div id="powerupStatus"></div>
+
+        <div id="startScreen">
+            <h1>🦁 LION ESCAPE! 🦁</h1>
+            <p style="font-size: 22px; max-width: 600px; text-align: center; line-height: 1.5;">
+                The lion has escaped from the zoo!<br>
+                Run through the tropical landscape and avoid obstacles!
+            </p>
+            <div id="instructions">
+                <p><strong>⬆️ ARROW UP or W</strong> - Jump</p>
+                <p><strong>⬇️ ARROW DOWN or S</strong> - Slide</p>
+                <p><br>Collect 🪙 coins and power-ups!</p>
+                <p>⚡ Speed | 🛡️ Shield | ⭐ Magnet</p>
+            </div>
+            <button id="startBtn">START RUNNING!</button>
+        </div>
+
+        <div id="gameOver" class="hidden">
+            <h1>CAUGHT BY THE ZOOKEEPER!</h1>
+            <p id="finalScore">Distance: 0m</p>
+            <p id="finalCoins">🪙 Coins: 0</p>
+            <button id="restartBtn">TRY AGAIN</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        canvas.width = 800;
+        canvas.height = 500;
+
+        // Game variables
+        let gameRunning = false;
+        let distance = 0;
+        let coins = 0;
+        let gameSpeed = 6;
+        let animationId = null;
+        let frameCounter = 0;
+
+        // Audio context and sounds
+        let audioContext;
+        let backgroundMusic;
+        
+        // Initialize audio
+        function initAudio() {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        
+        // Play coin sound
+        function playCoinSound() {
+            if (!audioContext) return;
+            
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            
+            oscillator.frequency.setValueAtTime(800, audioContext.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(1200, audioContext.currentTime + 0.1);
+            
+            gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.1);
+            
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + 0.1);
+        }
+        
+        // Play power-up sound
+        function playPowerUpSound() {
+            if (!audioContext) return;
+            
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            
+            oscillator.type = 'square';
+            oscillator.frequency.setValueAtTime(400, audioContext.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(800, audioContext.currentTime + 0.2);
+            oscillator.frequency.exponentialRampToValueAtTime(1200, audioContext.currentTime + 0.3);
+            
+            gainNode.gain.setValueAtTime(0.2, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+            
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + 0.3);
+        }
+        
+        // Create and play background music
+        function playBackgroundMusic() {
+            if (!audioContext) return;
+            
+            // Stop existing music if playing
+            if (backgroundMusic) {
+                try {
+                    backgroundMusic.stop();
+                } catch(e) {}
+            }
+            
+            // Create a tropical/upbeat rhythm
+            const playNote = (freq, startTime, duration) => {
+                const osc = audioContext.createOscillator();
+                const gain = audioContext.createGain();
+                
+                osc.connect(gain);
+                gain.connect(audioContext.destination);
+                
+                osc.frequency.value = freq;
+                osc.type = 'sine';
+                
+                gain.gain.setValueAtTime(0.08, startTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, startTime + duration);
+                
+                osc.start(startTime);
+                osc.stop(startTime + duration);
+            };
+            
+            // Tropical melody pattern (repeating)
+            const melody = [
+                {note: 523.25, beat: 0},    // C5
+                {note: 659.25, beat: 0.5},  // E5
+                {note: 783.99, beat: 1},    // G5
+                {note: 659.25, beat: 1.5},  // E5
+                {note: 587.33, beat: 2},    // D5
+                {note: 523.25, beat: 2.5},  // C5
+                {note: 392.00, beat: 3},    // G4
+                {note: 523.25, beat: 3.5},  // C5
+            ];
+            
+            const bassline = [
+                {note: 130.81, beat: 0},    // C3
+                {note: 130.81, beat: 1},    // C3
+                {note: 146.83, beat: 2},    // D3
+                {note: 146.83, beat: 3},    // D3
+            ];
+            
+            const beatDuration = 0.4; // tempo
+            let currentTime = audioContext.currentTime;
+            
+            // Play melody and bass in loop
+            const playLoop = () => {
+                if (!gameRunning) return;
+                
+                melody.forEach(({note, beat}) => {
+                    playNote(note, currentTime + beat * beatDuration, beatDuration * 0.4);
+                });
+                
+                bassline.forEach(({note, beat}) => {
+                    playNote(note, currentTime + beat * beatDuration, beatDuration * 0.3);
+                });
+                
+                currentTime += melody.length * beatDuration / 2;
+                setTimeout(playLoop, (melody.length * beatDuration / 2) * 1000);
+            };
+            
+            playLoop();
+        }
+        
+        // Stop background music
+        function stopBackgroundMusic() {
+            if (backgroundMusic) {
+                try {
+                    backgroundMusic.stop();
+                } catch(e) {}
+                backgroundMusic = null;
+            }
+        }
+
+        // Lion object
+        const lion = {
+            x: 150,
+            y: 350,
+            width: 60,
+            height: 60,
+            velocityY: 0,
+            gravity: 1.2,
+            jumpPower: -18,
+            isJumping: false,
+            isSliding: false,
+            hasShield: false,
+            hasMagnet: false,
+            speedBoost: false
+        };
+
+        // Arrays for game objects
+        let obstacles = [];
+        let collectibles = [];
+        let powerups = [];
+        let clouds = [];
+        let trees = [];
+
+        // Keyboard state
+        const keys = {};
+
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            
+            if (gameRunning) {
+                if ((e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') && !lion.isJumping && !lion.isSliding) {
+                    lion.velocityY = lion.jumpPower;
+                    lion.isJumping = true;
+                }
+                if ((e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') && !lion.isJumping) {
+                    lion.isSliding = true;
+                    lion.height = 35;
+                    lion.y = 375;
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+            
+            if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+                lion.isSliding = false;
+                lion.height = 60;
+                if (!lion.isJumping) {
+                    lion.y = 350;
+                }
+            }
+        });
+
+        // Button events
+        document.getElementById('startBtn').addEventListener('click', startGame);
+        document.getElementById('restartBtn').addEventListener('click', restartGame);
+
+        function startGame() {
+            document.getElementById('startScreen').classList.add('hidden');
+            initAudio();
+            resetGame();
+            gameRunning = true;
+            playBackgroundMusic();
+            gameLoop();
+        }
+
+        function restartGame() {
+            document.getElementById('gameOver').classList.add('hidden');
+            resetGame();
+            gameRunning = true;
+            playBackgroundMusic();
+            gameLoop();
+        }
+
+        function resetGame() {
+            distance = 0;
+            coins = 0;
+            gameSpeed = 6;
+            frameCounter = 0;
+            obstacles = [];
+            collectibles = [];
+            powerups = [];
+            clouds = [];
+            trees = [];
+            
+            lion.y = 350;
+            lion.velocityY = 0;
+            lion.isJumping = false;
+            lion.isSliding = false;
+            lion.hasShield = false;
+            lion.hasMagnet = false;
+            lion.speedBoost = false;
+            
+            // Initialize background elements
+            for (let i = 0; i < 4; i++) {
+                clouds.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * 150 + 30,
+                    width: 80 + Math.random() * 40,
+                    speed: 0.5 + Math.random() * 0.5
+                });
+            }
+            
+            for (let i = 0; i < 6; i++) {
+                trees.push({
+                    x: i * 200 + Math.random() * 100,
+                    y: 320,
+                    type: Math.random() > 0.5 ? 'palm' : 'bush'
+                });
+            }
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Update game
+            updateGame();
+            
+            // Draw everything
+            drawBackground();
+            drawTrees();
+            drawLion();
+            drawObstacles();
+            drawCollectibles();
+            drawPowerups();
+            drawUI();
+            
+            // Continue loop
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        function updateGame() {
+            // Increase distance
+            distance += gameSpeed / 10;
+            
+            // Increment frame counter for animations
+            frameCounter++;
+            
+            // Gradually increase difficulty
+            if (distance % 100 < 1 && gameSpeed < 12) {
+                gameSpeed += 0.1;
+            }
+            
+            // Update lion physics
+            if (lion.isJumping || lion.y < 350) {
+                lion.velocityY += lion.gravity;
+                lion.y += lion.velocityY;
+                
+                // Land on ground
+                if (lion.y >= 350) {
+                    lion.y = 350;
+                    lion.velocityY = 0;
+                    lion.isJumping = false;
+                }
+            }
+            
+            // Spawn obstacles
+            if (obstacles.length === 0 || obstacles[obstacles.length - 1].x < canvas.width - 300) {
+                spawnObstacle();
+            }
+            
+            // Spawn collectibles
+            if (Math.random() < 0.02) {
+                spawnCoin();
+            }
+            
+            // Spawn powerups occasionally
+            if (Math.random() < 0.005) {
+                spawnPowerup();
+            }
+            
+            // Update obstacles
+            updateObstacles();
+            updateCollectibles();
+            updatePowerups();
+            updateBackground();
+        }
+
+        function spawnObstacle() {
+            const types = ['crate', 'barrel', 'rock'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            
+            let obstacle = {
+                x: canvas.width,
+                type: type,
+                y: 370,
+                width: 40 + Math.random() * 20,
+                height: 40 + Math.random() * 20
+            };
+            
+            obstacles.push(obstacle);
+        }
+
+        function spawnCoin() {
+            const patterns = ['line', 'arc', 'single'];
+            const pattern = patterns[Math.floor(Math.random() * patterns.length)];
+            
+            if (pattern === 'line') {
+                for (let i = 0; i < 5; i++) {
+                    collectibles.push({
+                        x: canvas.width + i * 40,
+                        y: 250,
+                        collected: false
+                    });
+                }
+            } else if (pattern === 'arc') {
+                for (let i = 0; i < 5; i++) {
+                    collectibles.push({
+                        x: canvas.width + i * 40,
+                        y: 300 - Math.abs(i - 2) * 30,
+                        collected: false
+                    });
+                }
+            } else {
+                collectibles.push({
+                    x: canvas.width,
+                    y: Math.random() > 0.5 ? 250 : 350,
+                    collected: false
+                });
+            }
+        }
+
+        function spawnPowerup() {
+            const types = ['shield', 'magnet', 'speed'];
+            powerups.push({
+                x: canvas.width,
+                y: 280,
+                type: types[Math.floor(Math.random() * types.length)],
+                width: 35,
+                height: 35
+            });
+        }
+
+        function updateObstacles() {
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].x -= gameSpeed;
+                
+                // Check collision
+                if (checkCollision(lion, obstacles[i])) {
+                    if (lion.hasShield) {
+                        lion.hasShield = false;
+                        obstacles.splice(i, 1);
+                        continue;
+                    } else {
+                        endGame();
+                        return;
+                    }
+                }
+                
+                // Remove off-screen obstacles
+                if (obstacles[i].x < -100) {
+                    obstacles.splice(i, 1);
+                }
+            }
+        }
+
+        function updateCollectibles() {
+            for (let i = collectibles.length - 1; i >= 0; i--) {
+                if (collectibles[i].collected) continue;
+                
+                collectibles[i].x -= gameSpeed;
+                
+                // Magnet effect
+                if (lion.hasMagnet) {
+                    const dx = lion.x - collectibles[i].x;
+                    const dy = lion.y - collectibles[i].y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (dist < 150) {
+                        collectibles[i].x += dx * 0.1;
+                        collectibles[i].y += dy * 0.1;
+                    }
+                }
+                
+                // Check collection
+                if (checkCoinCollision(lion, collectibles[i])) {
+                    collectibles[i].collected = true;
+                    coins++;
+                    playCoinSound();
+                }
+                
+                // Remove off-screen
+                if (collectibles[i].x < -30) {
+                    collectibles.splice(i, 1);
+                }
+            }
+        }
+
+        function updatePowerups() {
+            for (let i = powerups.length - 1; i >= 0; i--) {
+                powerups[i].x -= gameSpeed;
+                
+                // Check collection
+                if (checkCollision(lion, powerups[i])) {
+                    playPowerUpSound();
+                    activatePowerup(powerups[i].type);
+                    powerups.splice(i, 1);
+                    continue;
+                }
+                
+                // Remove off-screen
+                if (powerups[i].x < -50) {
+                    powerups.splice(i, 1);
+                }
+            }
+        }
+
+        function updateBackground() {
+            // Update clouds
+            clouds.forEach(cloud => {
+                cloud.x -= cloud.speed;
+                if (cloud.x < -cloud.width) {
+                    cloud.x = canvas.width;
+                    cloud.y = Math.random() * 150 + 30;
+                }
+            });
+            
+            // Update trees
+            trees.forEach(tree => {
+                tree.x -= gameSpeed * 0.7;
+                if (tree.x < -100) {
+                    tree.x = canvas.width + 100;
+                    tree.type = Math.random() > 0.5 ? 'palm' : 'bush';
+                }
+            });
+        }
+
+        function activatePowerup(type) {
+            if (type === 'shield') {
+                lion.hasShield = true;
+                setTimeout(() => { lion.hasShield = false; }, 5000);
+            } else if (type === 'magnet') {
+                lion.hasMagnet = true;
+                setTimeout(() => { lion.hasMagnet = false; }, 7000);
+            } else if (type === 'speed') {
+                const oldSpeed = gameSpeed;
+                gameSpeed *= 1.5;
+                lion.speedBoost = true;
+                setTimeout(() => { 
+                    gameSpeed = oldSpeed;
+                    lion.speedBoost = false;
+                }, 4000);
+            }
+        }
+
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        function checkCoinCollision(rect1, coin) {
+            const centerX = coin.x + 15;
+            const centerY = coin.y + 15;
+            return centerX > rect1.x && centerX < rect1.x + rect1.width &&
+                   centerY > rect1.y && centerY < rect1.y + rect1.height;
+        }
+
+        // Drawing functions
+        function drawBackground() {
+            // Sky gradient
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#87CEEB');
+            gradient.addColorStop(0.7, '#98D8C8');
+            gradient.addColorStop(1, '#9FD356');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Clouds
+            clouds.forEach(cloud => {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+                ctx.beginPath();
+                ctx.arc(cloud.x, cloud.y, 25, 0, Math.PI * 2);
+                ctx.arc(cloud.x + 25, cloud.y, 30, 0, Math.PI * 2);
+                ctx.arc(cloud.x + 50, cloud.y, 25, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            
+            // Ground
+            ctx.fillStyle = '#7CB342';
+            ctx.fillRect(0, 410, canvas.width, 90);
+            
+            // Ground stripe
+            ctx.fillStyle = '#689F38';
+            ctx.fillRect(0, 410, canvas.width, 10);
+        }
+
+        function drawTrees() {
+            trees.forEach(tree => {
+                if (tree.type === 'palm') {
+                    // Palm tree trunk
+                    ctx.fillStyle = '#8D6E63';
+                    ctx.fillRect(tree.x, tree.y, 15, 90);
+                    
+                    // Palm leaves
+                    ctx.fillStyle = '#66BB6A';
+                    for (let i = 0; i < 6; i++) {
+                        const angle = (Math.PI * 2 / 6) * i;
+                        ctx.beginPath();
+                        ctx.ellipse(
+                            tree.x + 7 + Math.cos(angle) * 25,
+                            tree.y + Math.sin(angle) * 25,
+                            20, 8, angle, 0, Math.PI * 2
+                        );
+                        ctx.fill();
+                    }
+                } else {
+                    // Bush
+                    ctx.fillStyle = '#4CAF50';
+                    ctx.beginPath();
+                    ctx.arc(tree.x, tree.y + 80, 20, 0, Math.PI * 2);
+                    ctx.arc(tree.x + 25, tree.y + 80, 22, 0, Math.PI * 2);
+                    ctx.arc(tree.x + 50, tree.y + 80, 20, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+        }
+
+        function drawLion() {
+            const x = lion.x;
+            const y = lion.y;
+            
+            // Calculate leg animation
+            const legCycle = Math.floor(frameCounter / 5) % 4; // 4-frame leg animation
+            
+            // Shield effect
+            if (lion.hasShield) {
+                ctx.strokeStyle = '#3498DB';
+                ctx.lineWidth = 4;
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.arc(x + 30, y + 30, 45, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            
+            // Speed boost effect
+            if (lion.speedBoost) {
+                ctx.fillStyle = 'rgba(231, 76, 60, 0.3)';
+                for (let i = 0; i < 3; i++) {
+                    ctx.fillRect(x - 20 - i * 15, y + 10, 10, lion.height - 20);
+                }
+            }
+            
+            // Lion body
+            ctx.fillStyle = '#F7DC6F';
+            ctx.fillRect(x, y, lion.width - 10, lion.height - 15);
+            
+            // Draw animated legs (4 legs)
+            ctx.fillStyle = '#F7DC6F';
+            ctx.strokeStyle = '#E67E22';
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            
+            if (!lion.isSliding) {
+                // Back legs
+                const backLeg1Angle = legCycle === 0 || legCycle === 1 ? -0.3 : 0.3;
+                const backLeg2Angle = legCycle === 2 || legCycle === 3 ? -0.3 : 0.3;
+                
+                // Back left leg
+                ctx.beginPath();
+                ctx.moveTo(x + 15, y + lion.height - 15);
+                ctx.lineTo(x + 15 + Math.sin(backLeg1Angle) * 10, y + lion.height - 15 + 15);
+                ctx.stroke();
+                
+                // Back right leg
+                ctx.beginPath();
+                ctx.moveTo(x + 25, y + lion.height - 15);
+                ctx.lineTo(x + 25 + Math.sin(backLeg2Angle) * 10, y + lion.height - 15 + 15);
+                ctx.stroke();
+                
+                // Front legs
+                const frontLeg1Angle = legCycle === 2 || legCycle === 3 ? -0.3 : 0.3;
+                const frontLeg2Angle = legCycle === 0 || legCycle === 1 ? -0.3 : 0.3;
+                
+                // Front left leg
+                ctx.beginPath();
+                ctx.moveTo(x + lion.width - 25, y + lion.height - 15);
+                ctx.lineTo(x + lion.width - 25 + Math.sin(frontLeg1Angle) * 10, y + lion.height - 15 + 15);
+                ctx.stroke();
+                
+                // Front right leg
+                ctx.beginPath();
+                ctx.moveTo(x + lion.width - 15, y + lion.height - 15);
+                ctx.lineTo(x + lion.width - 15 + Math.sin(frontLeg2Angle) * 10, y + lion.height - 15 + 15);
+                ctx.stroke();
+                
+                // Add paws
+                ctx.fillStyle = '#E67E22';
+                ctx.beginPath();
+                ctx.arc(x + 15 + Math.sin(backLeg1Angle) * 10, y + lion.height - 15 + 15, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(x + 25 + Math.sin(backLeg2Angle) * 10, y + lion.height - 15 + 15, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(x + lion.width - 25 + Math.sin(frontLeg1Angle) * 10, y + lion.height - 15 + 15, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(x + lion.width - 15 + Math.sin(frontLeg2Angle) * 10, y + lion.height - 15 + 15, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            // Mane
+            ctx.fillStyle = '#E67E22';
+            ctx.beginPath();
+            ctx.arc(x + lion.width - 15, y + 20, 22, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Head
+            ctx.fillStyle = '#F7DC6F';
+            ctx.beginPath();
+            ctx.arc(x + lion.width - 15, y + 20, 16, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Eyes
+            ctx.fillStyle = '#2C3E50';
+            ctx.fillRect(x + lion.width - 22, y + 16, 4, 4);
+            ctx.fillRect(x + lion.width - 12, y + 16, 4, 4);
+            
+            // Nose
+            ctx.fillStyle = '#34495E';
+            ctx.beginPath();
+            ctx.arc(x + lion.width - 15, y + 24, 3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Tail with animation
+            if (!lion.isSliding) {
+                ctx.strokeStyle = '#E67E22';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                const tailWag = Math.sin(frameCounter * 0.2) * 5;
+                ctx.moveTo(x, y + 30);
+                ctx.quadraticCurveTo(x - 20, y + 10 + tailWag, x - 15, y - 5 + tailWag);
+                ctx.stroke();
+                
+                // Tail tuft
+                ctx.fillStyle = '#E67E22';
+                ctx.beginPath();
+                ctx.arc(x - 15, y - 5 + tailWag, 6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function drawObstacles() {
+            obstacles.forEach(obs => {
+                if (obs.type === 'crate') {
+                    ctx.fillStyle = '#D68910';
+                    ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                    ctx.strokeStyle = '#7D6608';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
+                    // X pattern
+                    ctx.beginPath();
+                    ctx.moveTo(obs.x, obs.y);
+                    ctx.lineTo(obs.x + obs.width, obs.y + obs.height);
+                    ctx.moveTo(obs.x + obs.width, obs.y);
+                    ctx.lineTo(obs.x, obs.y + obs.height);
+                    ctx.stroke();
+                } else if (obs.type === 'barrel') {
+                    ctx.fillStyle = '#6C3483';
+                    ctx.beginPath();
+                    ctx.ellipse(obs.x + obs.width/2, obs.y + obs.height/2, obs.width/2, obs.height/2, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#4A235A';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                } else if (obs.type === 'rock') {
+                    ctx.fillStyle = '#95A5A6';
+                    ctx.beginPath();
+                    ctx.moveTo(obs.x + obs.width/2, obs.y);
+                    ctx.lineTo(obs.x + obs.width, obs.y + obs.height * 0.7);
+                    ctx.lineTo(obs.x + obs.width * 0.6, obs.y + obs.height);
+                    ctx.lineTo(obs.x, obs.y + obs.height * 0.8);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.strokeStyle = '#7F8C8D';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+            });
+        }
+
+        function drawCollectibles() {
+            collectibles.forEach(coin => {
+                if (coin.collected) return;
+                
+                ctx.fillStyle = '#F7DC6F';
+                ctx.beginPath();
+                ctx.arc(coin.x + 15, coin.y + 15, 12, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#F4D03F';
+                ctx.beginPath();
+                ctx.arc(coin.x + 15, coin.y + 15, 8, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Shine effect
+                ctx.fillStyle = '#FFF9C4';
+                ctx.beginPath();
+                ctx.arc(coin.x + 18, coin.y + 12, 3, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function drawPowerups() {
+            powerups.forEach(powerup => {
+                // Background
+                ctx.fillStyle = powerup.type === 'shield' ? '#3498DB' :
+                               powerup.type === 'magnet' ? '#F39C12' : '#E74C3C';
+                ctx.fillRect(powerup.x, powerup.y, powerup.width, powerup.height);
+                
+                // Border
+                ctx.strokeStyle = '#2C3E50';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(powerup.x, powerup.y, powerup.width, powerup.height);
+                
+                // Icon
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 24px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const icon = powerup.type === 'shield' ? '🛡️' :
+                            powerup.type === 'magnet' ? '⭐' : '⚡';
+                ctx.fillText(icon, powerup.x + powerup.width/2, powerup.y + powerup.height/2);
+            });
+        }
+
+        function drawUI() {
+            document.getElementById('score').textContent = `Distance: ${Math.floor(distance)}m`;
+            document.getElementById('coins').textContent = `🪙 ${coins}`;
+            
+            let status = '';
+            if (lion.hasShield) status += '🛡️ ';
+            if (lion.hasMagnet) status += '⭐ ';
+            if (lion.speedBoost) status += '⚡ ';
+            document.getElementById('powerupStatus').textContent = status;
+        }
+
+        function endGame() {
+            gameRunning = false;
+            stopBackgroundMusic();
+            cancelAnimationFrame(animationId);
+            
+            document.getElementById('finalScore').textContent = `Distance: ${Math.floor(distance)}m`;
+            document.getElementById('finalCoins').textContent = `🪙 Coins: ${coins}`;
+            document.getElementById('gameOver').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
